@@ -13,8 +13,8 @@ import java.io.File;
 import java.nio.file.Files;
 
 public class InfoPlist {
-    private String infoPlistBundleExecutable;
-    private String bundleIdentifier;
+    private String infoPlistBundleExecutable = "";
+    private String bundleIdentifier = "";
 
     public InfoPlist(DefaultMutableTreeNode infoPlistNode, String filePath, Map<String, String> fileEntriesMap) {
         try {
@@ -65,8 +65,10 @@ public class InfoPlist {
 
         if (plist instanceof NSDictionary) {
             NSDictionary dict = (NSDictionary) plist;
-            String executableName = dict.objectForKey("CFBundleExecutable").toString();
-            infoPlistBundleExecutable = executableName;
+            NSObject executable = dict.objectForKey("CFBundleExecutable");
+            if (executable != null) {
+                infoPlistBundleExecutable = executable.toString();
+            }
         }
 
         return infoPlistBundleExecutable;
@@ -80,8 +82,10 @@ public class InfoPlist {
 
         if (plist instanceof NSDictionary) {
             NSDictionary dict = (NSDictionary) plist;
-            String identifier = dict.objectForKey("CFBundleIdentifier").toString();
-            bundleIdentifier = identifier;
+            NSObject identifier = dict.objectForKey("CFBundleIdentifier");
+            if (identifier != null) {
+                bundleIdentifier = identifier.toString();
+            }
         }
 
         return bundleIdentifier;
@@ -89,6 +93,10 @@ public class InfoPlist {
 
     public String getExecutableName() {
         return this.infoPlistBundleExecutable;
+    }
+
+    public void setExecutableName(String name) {
+        this.infoPlistBundleExecutable = name;
     }
 
     public String getBundleIdentifier() {

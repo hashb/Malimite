@@ -849,10 +849,10 @@ public class AnalysisWindow {
             
             // Initialize project if Info.plist was found
             initializeProject();
-            populateClassesNode(classesRootNode);
-            
-            // Process resource strings
-            processResourceStrings(directory, appNode);
+            if (dbHandler != null) {
+                populateClassesNode(classesRootNode);
+                processResourceStrings(directory, appNode);
+            }
             
             // Select Info.plist node and display its content
             TreePath infoPath = new TreePath(treeModel.getPathToRoot(foundInfoNode));
@@ -960,7 +960,20 @@ public class AnalysisWindow {
                         fileEntriesMap.put(nodePath, entry.getName());
                         infoPlist = new InfoPlist(infoNode, currentFilePath, fileEntriesMap);
                         updateBundleIdDisplay(infoPlist.getBundleIdentifier());
-                        
+
+                        // Fall back to the .app directory name when CFBundleExecutable is absent
+                        if (infoPlist.getExecutableName().isEmpty()) {
+                            String plistEntryPath = entry.getName();
+                            for (String part : plistEntryPath.split("/")) {
+                                if (part.endsWith(".app")) {
+                                    infoPlist.setExecutableName(part.substring(0, part.length() - 4));
+                                    LOGGER.warning("CFBundleExecutable missing; derived executable name from bundle: "
+                                        + infoPlist.getExecutableName());
+                                    break;
+                                }
+                            }
+                        }
+
                         // Remove Info.plist from fileEntriesMap so it can be processed separately later
                         fileEntriesMap.remove(nodePath);
                         filesRootNode.remove(infoNode);
@@ -994,10 +1007,10 @@ public class AnalysisWindow {
             // Only initialize project if we have a valid Info.plist
             if (infoPlist != null) {
                 initializeProject();
-                populateClassesNode(classesRootNode);
-                
-                // Now process all resources in a separate pass
-                processResourceStrings(fileToUnzip, appNode);
+                if (dbHandler != null) {
+                    populateClassesNode(classesRootNode);
+                    processResourceStrings(fileToUnzip, appNode);
+                }
             } else {
                 LOGGER.severe("Could not find or process Info.plist file");
                 throw new IOException("Info.plist file not found or could not be processed");
@@ -1106,20 +1119,26 @@ public class AnalysisWindow {
         SwingWorker<Void, String> worker = new SwingWorker<Void, String>() {
             @Override
             protected Void doInBackground() throws Exception {
+                String executableName = infoPlist.getExecutableName();
+                if (executableName == null || executableName.isEmpty()) {
+                    throw new IllegalStateException(
+                        "Could not determine executable name from Info.plist (CFBundleExecutable missing or unreadable)");
+                }
+
                 publish("Extracting Mach-O file...");
-                projectDirectoryPath = FileProcessing.extractMachoToProjectDirectory(currentFilePath, 
-                    infoPlist.getExecutableName(), config.getConfigDirectory());
+                projectDirectoryPath = FileProcessing.extractMachoToProjectDirectory(currentFilePath,
+                    executableName, config.getConfigDirectory());
                 LOGGER.info("Project directory created at: " + projectDirectoryPath);
 
                 publish("Opening project...");
-                FileProcessing.openProject(currentFilePath, projectDirectoryPath, 
-                    infoPlist.getExecutableName(), config.getConfigDirectory(), false);
+                FileProcessing.openProject(currentFilePath, projectDirectoryPath,
+                    executableName, config.getConfigDirectory(), false);
 
-                executableFilePath = projectDirectoryPath + File.separator + infoPlist.getExecutableName();
+                executableFilePath = projectDirectoryPath + File.separator + executableName;
                 LOGGER.info("Loading Mach-O file: " + executableFilePath);
                 
                 publish("Loading Mach-O file...");
-                projectMacho = new Macho(executableFilePath, projectDirectoryPath, infoPlist.getExecutableName());
+                projectMacho = new Macho(executableFilePath, projectDirectoryPath, executableName);
 
                 // Get the input file name without extension
                 String inputFileName = new File(currentFilePath).getName();
@@ -1171,8 +1190,8 @@ public class AnalysisWindow {
                         inputFileName + "_malimite.db");
 
                     publish("Starting Ghidra analysis...");
-                    ghidraProject = new GhidraProject(infoPlist.getExecutableName(), 
-                        executableFilePath, config, dbHandler, 
+                    ghidraProject = new GhidraProject(executableName,
+                        executableFilePath, config, dbHandler,
                         // Add console output callback
                         message -> SwingUtilities.invokeLater(() -> {
                             consoleOutput.append(message + "\n");
